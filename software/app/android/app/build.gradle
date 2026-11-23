@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ai.solo.bluecar'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ai.solo.bluecar"
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+// 不引入任何第三方依赖：界面全部用代码写，减少构建失败的概率
+dependencies {
+}
