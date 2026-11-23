@@ -1,0 +1,29 @@
+# 忽略规则
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python（前后端课程工程用）
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+chat.db
+chat.db-wal
+chat.db-shm
+
+# 构建产物
+build/
+out/
+*.class
+*.jar
+_w/
+_epro/
+
+# 临时文件
+*.tmp
+*.log
+~$*
