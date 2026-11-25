@@ -43,7 +43,7 @@ static void parseLine(char *line) {
       everGotFrame       = true;
       // 串口助手通常"点一次发一次"，不会持续发流。
       // 因此单字符指令额外保持 5 秒，避免 300 ms 后就被失控保护停车。
-      legacyHoldUntil = millis() + 5000;
+      legacyHoldUntil = millis() + LEGACY_HOLD_MS;
       return;
     }
   }
@@ -118,7 +118,7 @@ static void feed(uint8_t b) {
 }
 
 void link_begin() {
-  BleSerial.begin(115200);
+  BleSerial.begin(BLE_BAUD);
   rxLen = 0;
   overflow = false;
   memset(&latestCmd, 0, sizeof(latestCmd));

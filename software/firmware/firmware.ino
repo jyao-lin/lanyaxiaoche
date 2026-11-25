@@ -1,8 +1,11 @@
 // ============================================================
 //  26 秋蓝牙小车 · 固件主程序
-//  平台：STM32F103C8T6 + STM32duino（Arduino core for STM32）
-//  控制周期 100 Hz / 遥测 10 Hz / 断连 300 ms 自动停车
-//  作者：本人
+//  平台：STM32F103C8T6 + STM32duino
+//  硬件：自绘 PCB v1（PCB1.epcb2），10 元件零新增方案
+//  控制 100 Hz / 遥测 10 Hz / 断连 300 ms 立即停车
+//
+//  ⚠️ 本板没有蜂鸣器/LED/按键/晶振/电压采样，
+//     所有相关代码由 config.h 里的 HW_HAS_* 开关控制，默认不编译。
 // ============================================================
 
 #include <Arduino.h>
@@ -10,7 +13,7 @@
 #include "motors.h"
 #include "link.h"
 
-// 蓝牙串口：显式绑定 RX/TX，避免依赖核心默认映射
+// 蓝牙串口：显式绑定 RX/TX（PB11=RX, PB10=TX → USART3）
 HardwareSerial BleSerial(PIN_BLE_RX, PIN_BLE_TX);
 
 // ---------------- 运行状态 ----------------
@@ -19,7 +22,7 @@ enum Mode { M_IDLE, M_RUN, M_REC_BACK, M_REC_SPIN };
 static Mode     g_mode        = M_IDLE;
 static uint32_t g_tModeStart  = 0;
 
-static float    g_trim        = PARAM_TRIM;     // 方向偏置（可在 App 在线调）
+static float    g_trim        = PARAM_TRIM;
 static float    g_outL        = 0.0f;
 static float    g_outR        = 0.0f;
 
@@ -28,9 +31,10 @@ static float    g_cmdSteer    = 0.0f;           // −1..1
 static uint8_t  g_cmdFlags    = 0;
 
 static float    g_vbat        = 0.0f;
-static bool     g_lowWarn     = false;          // 已报警
-static bool     g_haveFrame   = false;          // 曾经收到过指令
-static bool     g_wasAlive    = false;          // 上一拍是否在线（用于连接提示音）
+static bool     g_lowWarn     = false;
+static bool     g_haveFrame   = false;
+static bool     g_wasAlive    = false;
+static uint32_t g_armUntil    = 0;              // 首次连上后的静默期
 
 static bool     g_recRequest  = false;
 
@@ -48,19 +52,27 @@ static inline float approach(float cur, float target, float step) {
   return cur + d;
 }
 
+// ---------------- 提示音（本板无蜂鸣器，空实现）----------------
+#if HW_HAS_BUZZER
 static void beep(uint16_t ms) {
   digitalWrite(PIN_BUZZ, HIGH);
   tBeep = millis() + ms;
 }
+#else
+static inline void beep(uint16_t) {}
+#endif
 
 // ---------------- 电池采样 ----------------
 static void readBattery() {
+#if VBAT_SENSE_ENABLE
   uint32_t acc = 0;
   for (uint8_t i = 0; i < 8; i++) acc += analogRead(PIN_VSENSE);
   float adc = acc / 8.0f;
   float v = (adc / 4095.0f) * VBAT_ADC_REF * VBAT_DIV_RATIO;
-  // 一阶滤波，避免电机启停时读数抖动
   g_vbat = (g_vbat <= 0.0f) ? v : (g_vbat * 0.8f + v * 0.2f);
+#else
+  g_vbat = 0.0f;   // 无分压：置 0，低压保护整段跳过
+#endif
 }
 
 // ---------------- 在线调参 ----------------
@@ -70,15 +82,12 @@ static void handleOnlineParam() {
 
   uint8_t id = link_paramId;
   int8_t  raw = link_paramVal;
-  float   val = raw / 100.0f;      // −1.00 .. +1.00
 
   switch (id) {
     case 1: g_trim = clampf(raw / 1000.0f, -0.15f, 0.15f); break;  // 方向偏置
-    case 2: /* RAMP 固定为编译期常量，见 config.h */ break;
     default: break;
   }
-  link_sendAck(id, (uint8_t)(int8_t)raw);
-  (void)val;
+  link_sendAck(id, raw);
 }
 
 // ---------------- 脱困状态机（防 7 秒罚时）----------------
@@ -110,27 +119,40 @@ static void runRecover(uint32_t now) {
   }
 }
 
+// ---------------- 急停：立刻切断输出 ----------------
+static void hardStop() {
+  g_outL = g_outR = 0.0f;
+  g_cmdThr = g_cmdSteer = 0.0f;
+  g_mode = M_IDLE;
+  motors_stop();
+}
+
 // ---------------- 控制主逻辑（10 ms 一次）----------------
 static void controlStep(uint32_t now) {
   // 1) 断连判断
   bool alive = g_haveFrame && (now - link_lastFrameMs() <= PARAM_FAILSAFE_MS);
+
   if (!alive && g_mode != M_IDLE) {
-    g_mode = M_IDLE;          // 断连立刻退出一切动作（含脱困）
+    hardStop();               // 断连 = 立刻停，不走斜坡（斜坡会多滑 100ms）
   }
   if (alive && !g_wasAlive) {
-    beep(80);                 // 连接建立提示音
+    g_armUntil = now + PARAM_ARM_MS;   // 刚连上：先静默 300ms，防上电窜车
+    beep(80);
   }
   g_wasAlive = alive;
 
-  if (g_mode == M_IDLE && alive && (fabsf(g_cmdThr) > PARAM_STOP_DEAD ||
+  // 2) 静默期内不响应油门
+  bool armed = alive && (int32_t)(now - g_armUntil) >= 0;
+
+  if (g_mode == M_IDLE && armed && (fabsf(g_cmdThr) > PARAM_STOP_DEAD ||
                                     fabsf(g_cmdSteer) > PARAM_STOP_DEAD)) {
     g_mode = M_RUN;
   }
 
-  // 2) 脱困请求
+  // 3) 脱困请求（优先于摇杆，脱困期间忽略输入）
   if (g_recRequest) {
     g_recRequest = false;
-    if (alive && g_mode != M_REC_BACK && g_mode != M_REC_SPIN) {
+    if (armed && g_mode != M_REC_BACK && g_mode != M_REC_SPIN) {
       g_mode = M_REC_BACK;
       g_tModeStart = now;
       beep(30);
@@ -139,20 +161,20 @@ static void controlStep(uint32_t now) {
   if (g_mode == M_REC_BACK || g_mode == M_REC_SPIN) {
     runRecover(now);
     motors_write(g_outL, g_outR);
-    return;                   // 脱困期间忽略摇杆
+    return;
   }
 
-  // 3) 目标值
+  // 4) 目标值
   float t = 0.0f, s = 0.0f;
-  if (alive && !(g_cmdFlags & FLAG_BRAKE)) {
-    t = clampf((float)g_cmdThr / 100.0f, -1.0f, 1.0f);
-    s = clampf((float)g_cmdSteer / 100.0f, -1.0f, 1.0f);
+  if (armed && !(g_cmdFlags & FLAG_BRAKE)) {
+    t = clampf(g_cmdThr / 100.0f, -1.0f, 1.0f);
+    s = clampf(g_cmdSteer / 100.0f, -1.0f, 1.0f);
   }
 
-  // 4) 低压降额 / 切断
+  // 5) 低压降额 / 切断（本板 VBAT_SENSE_ENABLE=0 时 g_vbat 恒为 0，整段不执行）
   if (g_vbat > 0.5f) {
     if (g_vbat < VBAT_CUTOFF) {
-      t = 0.0f; s = 0.0f;                       // 保护电池优先
+      t = 0.0f; s = 0.0f;
     } else if (g_vbat < VBAT_LOW_LIMIT) {
       t *= VBAT_LOW_GAIN;
       if (!g_lowWarn) { g_lowWarn = true; beep(300); }
@@ -161,16 +183,16 @@ static void controlStep(uint32_t now) {
     }
   }
 
-  // 5) 转向处理：非线性 + 限幅 + 偏置
+  // 6) 转向：非线性 + 限幅 + 偏置
   float sSigned = (s >= 0.0f) ? 1.0f : -1.0f;
   s = sSigned * powf(fabsf(s), PARAM_STEER_EXP) * PARAM_STEER_MAX + g_trim;
   s = clampf(s, -PARAM_STEER_MAX, PARAM_STEER_MAX);
 
-  // 6) 差速混控（t=0 时纯原地转，用于脱困/掉头）
+  // 7) 差速混控（t=0 时纯原地转）
   float tL = t + s;
   float tR = t - s;
 
-  // 7) 死区补偿：越过电机启动阈值，否则"推一点不动"
+  // 8) 死区补偿：越过电机启动阈值，否则"推一点不动"
   if (fabsf(tL) > PARAM_STOP_DEAD)
     tL = ((tL > 0) ? 1.0f : -1.0f) * (PARAM_DEADBAND + (1.0f - PARAM_DEADBAND) * fabsf(tL));
   else
@@ -184,31 +206,35 @@ static void controlStep(uint32_t now) {
   tL = clampf(tL, -1.0f, 1.0f);
   tR = clampf(tR, -1.0f, 1.0f);
 
-  // 8) 斜坡限幅：所有突变都变成渐变（防打滑、防电流冲击复位）
+  // 9) 斜坡限幅：突变变渐变（防打滑、防电流冲击复位）
+  //    注意：断连时走的是 hardStop()，不经过这里，保证"松手即停"
   g_outL = approach(g_outL, tL, PARAM_RAMP);
   g_outR = approach(g_outR, tR, PARAM_RAMP);
 
   motors_write(g_outL, g_outR);
 }
 
-// ---------------- 状态指示 ----------------
+// ---------------- 状态指示（本板无 LED，空实现）----------------
 static void updateIndicators(uint32_t now) {
+#if HW_HAS_LED
   bool alive = g_haveFrame && (now - link_lastFrameMs() <= PARAM_FAILSAFE_MS);
-
   if (g_mode == M_REC_BACK || g_mode == M_REC_SPIN) {
-    digitalWrite(PIN_LED, ((now / 100) % 2) ? HIGH : LOW);     // 快闪：脱困中
+    digitalWrite(PIN_LED, ((now / 100) % 2) ? LED_ON : LED_OFF);
   } else if (g_lowWarn) {
-    digitalWrite(PIN_LED, ((now / 500) % 2) ? HIGH : LOW);     // 慢闪：低压
+    digitalWrite(PIN_LED, ((now / 500) % 2) ? LED_ON : LED_OFF);
   } else if (alive) {
-    digitalWrite(PIN_LED, HIGH);                               // 常亮：在线
+    digitalWrite(PIN_LED, LED_ON);
   } else {
-    digitalWrite(PIN_LED, LOW);                                // 灭：待机
+    digitalWrite(PIN_LED, LED_OFF);
   }
-
+#endif
+#if HW_HAS_BUZZER
   if (tBeep && (int32_t)(now - tBeep) >= 0) {
     digitalWrite(PIN_BUZZ, LOW);
     tBeep = 0;
   }
+#endif
+  (void)now;
 }
 
 // ---------------- 遥测 ----------------
@@ -217,6 +243,7 @@ static void sendTelemetry() {
   if (g_haveFrame && (millis() - link_lastFrameMs() <= PARAM_FAILSAFE_MS)) state |= 0x01; // 在线
   if (g_lowWarn) state |= 0x02;                                                          // 低压
   if (g_mode == M_REC_BACK || g_mode == M_REC_SPIN) state |= 0x04;                       // 脱困中
+  if (g_mode == M_IDLE) state |= 0x08;                                                   // 静止
 
   uint16_t mv = (g_vbat > 0.5f) ? (uint16_t)(g_vbat * 1000.0f + 0.5f) : 0;
   link_sendTelemetry(mv, (uint8_t)link_lossPercent(), state);
@@ -224,9 +251,15 @@ static void sendTelemetry() {
 
 // ============================================================
 void setup() {
+#if HW_HAS_BUZZER
   pinMode(PIN_BUZZ, OUTPUT);  digitalWrite(PIN_BUZZ, LOW);
-  pinMode(PIN_LED,  OUTPUT);  digitalWrite(PIN_LED,  LOW);
+#endif
+#if HW_HAS_LED
+  pinMode(PIN_LED,  OUTPUT);  digitalWrite(PIN_LED,  LED_OFF);
+#endif
+#if HW_HAS_KEY
   pinMode(PIN_KEY,  INPUT_PULLUP);
+#endif
 
   analogReadResolution(12);
 
@@ -234,7 +267,7 @@ void setup() {
   motors_stop();
   link_begin();
 
-  beep(150);               // 上电提示
+  beep(150);
   g_vbat = 0.0f;
   uint32_t now = millis();
   tCtrl = tTele = tAdc = now;
@@ -243,7 +276,7 @@ void setup() {
 void loop() {
   uint32_t now = millis();
 
-  // 串口接收（非阻塞，随时喂状态机）
+  // 串口接收（非阻塞）
   link_poll();
 
   // 指令更新
@@ -258,11 +291,13 @@ void loop() {
 
   handleOnlineParam();
 
-  // 板载急停键：按下立刻清目标（不改变已建立的连接）
+#if HW_HAS_KEY
+  // 板载急停键：按住就清目标
   if (digitalRead(PIN_KEY) == LOW) {
     g_cmdThr = 0.0f;
     g_cmdSteer = 0.0f;
   }
+#endif
 
   if (now - tCtrl >= CTRL_DT_MS) { tCtrl += CTRL_DT_MS; controlStep(now); }
   if (now - tAdc  >= ADC_DT_MS)  { tAdc  += ADC_DT_MS;  readBattery(); }
