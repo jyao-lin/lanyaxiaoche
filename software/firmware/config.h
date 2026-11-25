@@ -2,59 +2,55 @@
 // ============================================================
 //  config.h —— 所有可调参数集中在这里（调车只改这个文件）
 //
-//  【硬件形态】2026-11-25 版工程：核心板模块 + 驱动模块，全部插排母
+//  【硬件形态】核心板模块 + TB6612 模块 + LM2596 降压模块，全部外接/插排母
 //     U1  STM32F103C8T6 核心板（40P，插 2×20 排母）
-//     U2  TB6612FNG 驱动（插 2×8 排母）
-//     DC1 降压模块（直焊 4 焊盘）
-//     J1  电池座 1×2.54    J2  HC-05 座 1×5 P2.0
-//     J3/J4 电机 XH2.54
+//     U2  TB6612FNG 驱动模块（插 2×8 排母）
+//     DC1 LM2596S-ADJ 降压模块（外接，调到 5.0V）
+//     J1  电池座    J2  HC-05 座 1×5 P2.0    J3/J4 电机 XH2.54
 //
-//  【原理图已确定的连接】（从 11-25 13:06 备份里解析出来的，不用改）
-//     核心板插座脚 → 网络：
-//       1=AIN2  2=AIN1  3=BIN1  4=BIN2
-//       5=PWMA  6=RXD   7=TXD   8=PWMB
-//       15=PWM  19=GND  20=+3.3V
-//     驱动座 2×8（信号排）：1=PWMA 2=AIN2 3=AIN1 4=STBY 5=BIN1 6=BIN2 7=PWMB 8=GND
-//     驱动座 2×8（电源排）：1=VM   2=VCC  3=GND  4=AO1  5=AO2  6=BO2  7=BO1 8=GND
+//  【引脚来源】2026-11-25 14:27 工程备份 + 核心板丝印照片逐字核对
+//     核心板丝印（上→下）：
+//       左列 B12 B13 B14 B15 A8 A9 A10 A11 A12 A15 B3 B4 B5 B6 B7 B8 B9 5V G 3.3
+//       右列 G G 3.3 R B11 B10 B1 B0 A7 A6 A5 A4 A3 A2 A1 A0 C15 C14 C13 VB
+//     三处独立印证「插座第 N 脚 = 模块第 N 脚，第 1 脚在左列顶端」：
+//       插座19=GND ↔ 左列第19=G         插座20=+3.3V ↔ 左列第20=3.3
+//       插座18=+5V ↔ 左列第18=5V
 //
-//  ⚠️⚠️ 核心板符号只有 1–40 编号，没有 GPIO 名称，
-//      所以「插座第 5 脚到底是 PA10 还是别的」在工程文件里查不到。
-//      必须按核心板丝印补齐下面 PINMAP 段，否则编译会直接报错停下。
+//     插座脚 → 网络 → GPIO：
+//       1=AIN2→B12(PB12)   2=AIN1→B13(PB13)
+//       3=BIN1→B14(PB14)   4=BIN2→B15(PB15)
+//       5=PWMA→A8 (PA8)    8=PWMB→A11(PA11)
+//       6=RXD →A9 (PA9)    7=TXD →A10(PA10)
 // ============================================================
 
-#define FW_VERSION        "2.0-module"
+#define FW_VERSION        "2.1-module"
 
-// ============ 核心板引脚映射（必须填，见 PINMAP.md）============
-// 0 = 未确认（编译会 #error 停下，防止刷错引脚把车搞成"看着没问题但不动"）
-#define PINMAP_CONFIRMED   0
+// ============ 引脚（已按丝印确认）============
+#define PINMAP_CONFIRMED   1
 
-// 下面 8 个按核心板丝印填。左边是它在原理图里的网络名，右边填 GPIO。
-#if PINMAP_CONFIRMED
-  #define M_L_PWM    PA10     // 网络 PWMA ← 插座第 5 脚
-  #define M_R_PWM    PA11     // 网络 PWMB ← 插座第 8 脚
-  #define M_L_IN1    PB12     // 网络 AIN1 ← 插座第 2 脚
-  #define M_L_IN2    PB13     // 网络 AIN2 ← 插座第 1 脚
-  #define M_R_IN1    PB14     // 网络 BIN1 ← 插座第 3 脚
-  #define M_R_IN2    PB15     // 网络 BIN2 ← 插座第 4 脚
-  #define PIN_BLE_TX PB10     // 网络 TXD  ← 插座第 7 脚
-  #define PIN_BLE_RX PB11     // 网络 RXD  ← 插座第 6 脚
-#else
-  #error "核心板引脚未确认：按 PINMAP.md 填好这 8 个 GPIO，再把 PINMAP_CONFIRMED 改成 1"
-#endif
+// 电机：TB6612 A 路 = 左轮，B 路 = 右轮
+#define M_L_PWM    PA8      // 网络 PWMA ← 插座第 5 脚 = A8（TIM1_CH1）
+#define M_L_IN1    PB13     // 网络 AIN1 ← 插座第 2 脚 = B13
+#define M_L_IN2    PB12     // 网络 AIN2 ← 插座第 1 脚 = B12
+#define M_R_PWM    PA11     // 网络 PWMB ← 插座第 8 脚 = A11（TIM1_CH4）
+#define M_R_IN1    PB14     // 网络 BIN1 ← 插座第 3 脚 = B14
+#define M_R_IN2    PB15     // 网络 BIN2 ← 插座第 4 脚 = B15
+
+// 蓝牙：USART1（PA9=TX, PA10=RX）
+//   注意方向：PA9(USART1_TX) 接蓝牙的 RXD，PA10(USART1_RX) 接蓝牙的 TXD
+#define PIN_BLE_TX PA9
+#define PIN_BLE_RX PA10
+#define BLE_BAUD   115200
 
 // ============ 硬件能力 ============
-// 核心板自带 8MHz 晶振 → 走默认 HSE，不需要覆盖时钟
-#define HW_CLOCK_HSI      0
-// 核心板自带 PC13 蓝色 LED（低电平点亮）
-#define HW_HAS_LED        1
+#define HW_CLOCK_HSI      0     // 核心板自带 8MHz 晶振，走默认 HSE
+#define HW_HAS_LED        1     // 核心板 PC13 蓝灯，低电平点亮
 #define PIN_LED           PC13
-// 核心板 PC13 的 LED 是低电平点亮
 #define LED_ON            LOW
 #define LED_OFF           HIGH
-// 板上没有蜂鸣器、没有按键、没有电压采样分压
-#define HW_HAS_BUZZER     0
-#define HW_HAS_KEY        0
-#define VBAT_SENSE_ENABLE 0
+#define HW_HAS_BUZZER     0     // 无蜂鸣器
+#define HW_HAS_KEY        0     // 无按键
+#define VBAT_SENSE_ENABLE 0     // 无电压采样分压
 #define PIN_BUZZ          PB8
 #define PIN_KEY           PB0
 #define PIN_VSENSE        PA4
@@ -66,14 +62,12 @@
 #define TELE_DT_MS        (1000 / TELE_HZ)
 #define ADC_DT_MS         100
 
-// ============ 蓝牙 USART3 ============
-#define BLE_BAUD          115200
-
 // ============ PWM ============
+// PA8 = TIM1_CH1，PA11 = TIM1_CH4，同一只定时器，频率必须一致
 #define PWM_FREQ    20000
 #define PWM_BITS    8
 
-// ============ 电机极性 ============
+// ============ 电机极性（装反了在这里翻，不用改接线）============
 #define L_INVERT   0
 #define R_INVERT   0
 
