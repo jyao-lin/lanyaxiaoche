@@ -62,6 +62,18 @@ static void beep(uint16_t ms) {
 static inline void beep(uint16_t) {}
 #endif
 
+// ---------------- 上电自检（本板没有蜂鸣器，只能靠 PC13 灯）----------------
+static void bootBlink(uint8_t n) {
+#if HW_HAS_LED
+  for (uint8_t i = 0; i < n; i++) {
+    digitalWrite(PIN_LED, LED_ON);  delay(120);
+    digitalWrite(PIN_LED, LED_OFF); delay(120);
+  }
+#else
+  (void)n;
+#endif
+}
+
 // ---------------- 电池采样 ----------------
 static void readBattery() {
 #if VBAT_SENSE_ENABLE
@@ -225,7 +237,8 @@ static void updateIndicators(uint32_t now) {
   } else if (alive) {
     digitalWrite(PIN_LED, LED_ON);
   } else {
-    digitalWrite(PIN_LED, LED_OFF);
+    // 待机：1 Hz 慢闪，表示"上电了但没收到遥控"
+    digitalWrite(PIN_LED, ((now / 500) % 2) ? LED_ON : LED_OFF);
   }
 #endif
 #if HW_HAS_BUZZER
@@ -267,6 +280,7 @@ void setup() {
   motors_stop();
   link_begin();
 
+  bootBlink(3);            // 上电快闪 3 下 = 程序跑起来了（本板唯一的可视反馈）
   beep(150);
   g_vbat = 0.0f;
   uint32_t now = millis();
