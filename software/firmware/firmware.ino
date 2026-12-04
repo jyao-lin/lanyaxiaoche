@@ -176,8 +176,11 @@ static void controlStep(uint32_t now) {
   }
 
   // 4) 目标值
+  //    注意 PARAM_BRAKE_EN=0 时完全不看 flags bit0：
+  //    手机端只要把 flags 发成 1 就会被当成"按了刹车"，表现就是
+  //    "灯亮（收到帧）但车不走"。断连保护已能停车，这里直接不看 bit0。
   float t = 0.0f, s = 0.0f;
-  if (armed && !(g_cmdFlags & FLAG_BRAKE)) {
+  if (armed && !(PARAM_BRAKE_EN && (g_cmdFlags & FLAG_BRAKE))) {
     t = clampf(g_cmdThr / 100.0f, -1.0f, 1.0f);
     s = clampf(g_cmdSteer / 100.0f, -1.0f, 1.0f);
   }
@@ -228,16 +231,31 @@ static void controlStep(uint32_t now) {
 // ---------------- 状态指示（本板无 LED，空实现）----------------
 static void updateIndicators(uint32_t now) {
 #if HW_HAS_LED
+  // PC13 四态诊断灯（本板唯一的反馈，务必记住这四条）：
+  //   常亮        = 正在给马达输出  → 电到了轮子
+  //   灭          = 收到合法帧但输出为 0 → 指令内容是 S / 油门 0
+  //   双闪(哒-哒) = 收到字节，但一帧都没解析出来 → 波特率不对或内容不对
+  //   1 Hz 慢闪   = 一个字节都没收到  → 蓝牙链路问题
+  //   10 Hz 快闪  = 脱困中
   bool alive = g_haveFrame && (now - link_lastFrameMs() <= PARAM_FAILSAFE_MS);
+  float outAbs = fabsf(g_outL) + fabsf(g_outR);
+  uint32_t rawMs = link_lastRawByteMs();
+  bool rawRecent = (rawMs != 0) && (now - rawMs <= 800);
+
   if (g_mode == M_REC_BACK || g_mode == M_REC_SPIN) {
-    digitalWrite(PIN_LED, ((now / 100) % 2) ? LED_ON : LED_OFF);
+    digitalWrite(PIN_LED, ((now / 50) % 2) ? LED_ON : LED_OFF);
   } else if (g_lowWarn) {
     digitalWrite(PIN_LED, ((now / 500) % 2) ? LED_ON : LED_OFF);
+  } else if (outAbs > 0.05f) {
+    digitalWrite(PIN_LED, LED_ON);          // 有输出
   } else if (alive) {
-    digitalWrite(PIN_LED, LED_ON);
+    digitalWrite(PIN_LED, LED_OFF);         // 有帧、无输出
+  } else if (rawRecent) {
+    // 有字节但没有一个能解析：哒-哒……停……哒-哒
+    uint16_t ph = (uint16_t)(now % 700);
+    digitalWrite(PIN_LED, ((ph < 90) || (ph >= 240 && ph < 330)) ? LED_ON : LED_OFF);
   } else {
-    // 待机：1 Hz 慢闪，表示"上电了但没收到遥控"
-    digitalWrite(PIN_LED, ((now / 500) % 2) ? LED_ON : LED_OFF);
+    digitalWrite(PIN_LED, ((now / 500) % 2) ? LED_ON : LED_OFF);   // 无帧
   }
 #endif
 #if HW_HAS_BUZZER
@@ -281,6 +299,17 @@ void setup() {
 
   bootBlink(3);            // 上电快闪 3 下 = 程序跑起来了（本板唯一的可视反馈）
   beep(150);
+
+#if BOOT_KICK
+  // 上电自检：两个轮子朝前抽一下
+  //   抽了 → 电池→PPTC→PMOS→VM→TB6612→马达 整条链是通的
+  //   不抽 → 逻辑靠 ST-Link/USB 供电、VM 没电（电池没插或没开开关）
+  delay(250);
+  motors_write(BOOT_KICK_PWR, BOOT_KICK_PWR);
+  delay(BOOT_KICK_MS);
+  motors_stop();
+#endif
+
   g_vbat = 0.0f;
   uint32_t now = millis();
   tCtrl = tTele = tAdc = now;
@@ -303,6 +332,17 @@ void loop() {
   }
 
   handleOnlineParam();
+
+  // 诊断查询：手机/串口助手发 '?' → 回一帧 Q,油门,转向,flags,左输出,右输出
+  //   用例：车里不走时发个 '?'，看看到底是"帧没到"还是"到了但油门是 0"
+  if (link_diagPending) {
+    link_diagPending = false;
+    char qbuf[56];
+    int n = snprintf(qbuf, sizeof(qbuf), "Q,%d,%d,%u,%d,%d\n",
+                     (int)g_cmdThr, (int)g_cmdSteer, (unsigned)g_cmdFlags,
+                     (int)(g_outL * 100.0f), (int)(g_outR * 100.0f));
+    if (n > 0) BleSerial.write((const uint8_t *)qbuf, (uint8_t)n);
+  }
 
 #if HW_HAS_KEY
   // 板载急停键：按住就清目标

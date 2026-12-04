@@ -23,7 +23,7 @@
 //       6=RXD →A9 (PA9)    7=TXD →A10(PA10)
 // ============================================================
 
-#define FW_VERSION        "2.1-module"
+#define FW_VERSION        "2.3-robust"
 
 // ============ 引脚（已按丝印确认）============
 #define PINMAP_CONFIRMED   1
@@ -40,7 +40,7 @@
 //   注意方向：PA9(USART1_TX) 接蓝牙的 RXD，PA10(USART1_RX) 接蓝牙的 TXD
 #define PIN_BLE_TX PA9
 #define PIN_BLE_RX PA10
-#define BLE_BAUD   115200
+#define BLE_BAUD   9600      // HC-05 出厂默认；若模块已改成 115200 再改回来
 
 // ============ 硬件能力 ============
 #define HW_CLOCK_HSI      0     // 核心板自带 8MHz 晶振，走默认 HSE
@@ -68,12 +68,19 @@
 #define PWM_BITS    8
 
 // ============ 电机极性（装反了在这里翻，不用改接线）============
-#define L_INVERT   0
-#define R_INVERT   0
+// 判断题：按「前进」，两个轮子都应该朝车头方向转。
+// 实测记录（都是"按前进"看到的）：
+//   第 1 次：U4（AO1/AO2 = A 通道）反了          → L=1, R=0
+//   第 2 次：改完发现两个都反                   → L=1, R=1
+//   如果修好一个反而另一个变反，就是改错了行，逐个翻回去即可。
+// 另一个等价做法：哪个轮子反就对调那个电机插头的两根线，
+//   此时把对应的 INVERT 改回 0（否则反两次 = 还是反的）。
+#define L_INVERT   1
+#define R_INVERT   1
 
 // ============ 控制参数 ============
 #define PARAM_DEADBAND    0.28f
-#define PARAM_RAMP        0.08f
+#define PARAM_RAMP        0.15f
 #define PARAM_STEER_MAX   0.70f
 #define PARAM_STEER_EXP   1.60f
 #define PARAM_TRIM        0.00f
@@ -81,15 +88,44 @@
 #define PARAM_STOP_DEAD   0.02f
 // ---------- 输出限幅（保护马达）----------
 // 电池 7.4V（2S 锂电），TT 马达额定 3~6V。
-// 满占空比 = 7.4V，超额定 23% → 碳刷发热、寿命骤降。
-// 0.78 ≈ 5.8V，正好在额定范围内，速度损失很小。
-#define PARAM_OUT_MAX     0.78f
+// 三档可选，比赛前按需要挑一个：
+//   0.78f = 5.8V   安全档，马达不发热，速度慢
+//   0.92f = 6.8V   比赛档（当前），超额定 13%，跑一分钟没问题
+//   1.00f = 7.4V   极限档，只跑一次计时可以，连续跑会烫
+// ⚠️ 往上调之前先做这个测试：满油门跑 10 秒，看 PC13 会不会突然变慢闪。
+//    变慢闪 = 电池被拉垮、+5V 掉电、蓝牙模块复位 → 失联 → 撞墙。
+#define PARAM_OUT_MAX     0.92f
 #define PARAM_ARM_MS      300
 
 // ============ 单字符指令 ============
-#define LEGACY_SPEED      60
-#define LEGACY_STEER      70
-#define LEGACY_HOLD_MS    5000
+// 单字符 F/B/L/R 的力度。原来 60/70 只用到六成力，现在拉满。
+#define LEGACY_SPEED      100
+#define LEGACY_STEER      100
+// 单字符指令的保持时间。App 是"按一下只发一个字符"，
+// 所以车必须靠这个保持窗口撑住。原来是 5000ms ——
+// ⚠️ 意味着一按前进超过 5 秒车会自己停！长直道必踩坑，改 15 秒。
+#define LEGACY_HOLD_MS    15000
+
+// 转弯方式（单字符 L/R 用哪个）
+//   0 = 原地掉头：一边正转一边反转，转弯半径 0，但慢
+//   1 = 行进转向：两轮都正转，一边快一边慢，转弯半径大，但快
+// 赛道宽敞、追求圈速改 1；弯道多、需要急转保持 0。
+#define LEGACY_TURN_MODE  0
+#define LEGACY_TURN_THR   70     // 方式 1 时 L/R 带的前进油门
+
+// ============ 诊断开关 ============
+// BOOT_KICK 1：每次上电先让两个轮子朝前抽一下（0.60 × 300ms）。
+//   作用 ＝ 不接手机就能判断「电源→驱动→马达」这条链是不是通的。
+//   上电不抽 = VM 没电（电池没插/开关没开）或驱动没使能。
+// ⚠️ 已按 2026-12-04 要求关闭：上电不再抽动，解电就开始跑。
+//    需要重新诊断时把这里改回 1 再烧一次即可，代码不用动。
+#define BOOT_KICK         0
+#define BOOT_KICK_PWR     0.60f
+#define BOOT_KICK_MS      300
+
+// 刹车位（flags bit0）。App 用不到刹车，断连保护已经能停车。
+// 设 0 = 完全不看 bit0，防止手机发来 flags=1 时"收到指令却不走"。
+#define PARAM_BRAKE_EN    0
 
 // ============ 电池保护（无分压，暂不启用）============
 #define PACK_AA4   1

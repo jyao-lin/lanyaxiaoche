@@ -28,7 +28,7 @@
 
 #define PIN_BLE_TX  PA9    // USART1_TX → 蓝牙 RXD
 #define PIN_BLE_RX  PA10   // USART1_RX ← 蓝牙 TXD
-#define BLE_BAUD    115200
+#define BLE_BAUD   9600      // HC-05 出厂默认；若模块已改成 115200 再改回来
 
 #define PIN_LED   PC13     // 核心板蓝灯，低电平点亮
 #define LED_ON    LOW
@@ -36,6 +36,11 @@
 
 #define PWM_FREQ  20000
 #define BleSerial Serial1   // core 3.x: Serial1 = USART1, PA9(TX)/PA10(RX)
+
+// 电机极性：与正式固件 config.h 保持一致，否则自检看到的"前/后"和上车以后是反的
+#define L_INVERT  1
+#define R_INVERT  1
+
 // ---------------- 电机 ----------------
 static void setCh(uint8_t pwm, uint8_t in1, uint8_t in2, float v) {
   if (fabsf(v) < 0.02f) {
@@ -51,6 +56,12 @@ static void setCh(uint8_t pwm, uint8_t in1, uint8_t in2, float v) {
 }
 
 static void drive(float l, float r) {
+#if L_INVERT
+  l = -l;
+#endif
+#if R_INVERT
+  r = -r;
+#endif
   setCh(M_L_PWM, M_L_IN1, M_L_IN2, l);
   setCh(M_R_PWM, M_R_IN1, M_R_IN2, r);
 }
@@ -71,9 +82,11 @@ static void blink(uint8_t n, uint16_t ms = 150) {
 // ---------------- 单项测试 ----------------
 static void step(const char *name, float l, float r, uint16_t ms) {
   BleSerial.print("STEP,"); BleSerial.println(name);
+  digitalWrite(PIN_LED, LED_ON);      // 跑马达的时候灯常亮，方便眼睛对时
   drive(l, r);
   delay(ms);
   stopMotors();
+  digitalWrite(PIN_LED, LED_OFF);
   delay(400);
 }
 
@@ -132,10 +145,17 @@ void loop() {
     }
   }
 
-  // 1 秒没收到指令就停车（安全）
-  if (haveCmd && (millis() - lastRx > 1000)) {
-    stopMotors();
-    haveCmd = false;
-    digitalWrite(PIN_LED, ((millis() / 300) % 2) ? LED_ON : LED_OFF);
+  // PC13 的含义（自检程序的调试模式）：
+  //   收到字节后 3 秒内      → 常亮     串口确实收到东西了
+  //   一个字节都没收到       → 1 Hz 慢闪
+  bool rxRecent = haveCmd && (millis() - lastRx < 3000);
+  if (rxRecent) {
+    digitalWrite(PIN_LED, LED_ON);
+  } else {
+    if (haveCmd) {           // 3 秒没新指令：停车
+      stopMotors();
+      haveCmd = false;
+    }
+    digitalWrite(PIN_LED, ((millis() / 500) % 2) ? LED_ON : LED_OFF);
   }
 }

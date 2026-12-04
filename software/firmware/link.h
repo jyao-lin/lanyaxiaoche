@@ -46,10 +46,14 @@ extern volatile bool    link_paramPending;
 extern volatile uint8_t link_paramId;
 extern volatile int8_t  link_paramVal;
 
+// 诊断查询（手机/串口助手发一个 '?' 时置位，主程序回复一帧 Q,...）
+extern volatile bool    link_diagPending;
+
 void     link_begin();
 void     link_poll();                  // 每圈调用，内部按行解析
 bool     link_takeCmd(Cmd *out);
-uint32_t link_lastFrameMs();
+uint32_t link_lastFrameMs();          // 最近一个**合法帧**的时刻
+uint32_t link_lastRawByteMs();        // 最近一个**任意字节**的时刻（含解析不出来的）
 bool     link_alive();
 uint16_t link_lossPercent();
 
