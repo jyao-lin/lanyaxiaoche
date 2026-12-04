@@ -14,8 +14,7 @@
 #include "link.h"
 
 // 蓝牙串口：显式绑定 RX/TX（PB11=RX, PB10=TX → USART3）
-HardwareSerial BleSerial(PIN_BLE_RX, PIN_BLE_TX);
-
+// BleSerial 定义见 config.h（core 3.x 下 = Serial1）
 // ---------------- 运行状态 ----------------
 enum Mode { M_IDLE, M_RUN, M_REC_BACK, M_REC_SPIN };
 
@@ -215,8 +214,8 @@ static void controlStep(uint32_t now) {
   else
     tR = 0.0f;
 
-  tL = clampf(tL, -1.0f, 1.0f);
-  tR = clampf(tR, -1.0f, 1.0f);
+  tL = clampf(tL, -PARAM_OUT_MAX, PARAM_OUT_MAX);
+  tR = clampf(tR, -PARAM_OUT_MAX, PARAM_OUT_MAX);
 
   // 9) 斜坡限幅：突变变渐变（防打滑、防电流冲击复位）
   //    注意：断连时走的是 hardStop()，不经过这里，保证"松手即停"

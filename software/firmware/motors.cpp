@@ -28,8 +28,7 @@ void motors_begin() {
   }
 
   analogWriteResolution(PWM_BITS);
-  analogWriteFrequency(M_L_PWM, PWM_FREQ);
-  analogWriteFrequency(M_R_PWM, PWM_FREQ);
+  analogWriteFrequency(PWM_FREQ);   // core 3.x：全局频率，不再按引脚
   analogWrite(M_L_PWM, 0);
   analogWrite(M_R_PWM, 0);
 }

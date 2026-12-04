@@ -35,9 +35,7 @@
 #define LED_OFF   HIGH
 
 #define PWM_FREQ  20000
-
-HardwareSerial BleSerial(PIN_BLE_RX, PIN_BLE_TX);
-
+#define BleSerial Serial1   // core 3.x: Serial1 = USART1, PA9(TX)/PA10(RX)
 // ---------------- 电机 ----------------
 static void setCh(uint8_t pwm, uint8_t in1, uint8_t in2, float v) {
   if (fabsf(v) < 0.02f) {
@@ -87,8 +85,7 @@ void setup() {
   stopMotors();
 
   analogWriteResolution(8);
-  analogWriteFrequency(M_L_PWM, PWM_FREQ);
-  analogWriteFrequency(M_R_PWM, PWM_FREQ);
+  analogWriteFrequency(PWM_FREQ);   // core 3.x：全局频率，不再按引脚
   analogWrite(M_L_PWM, 0); analogWrite(M_R_PWM, 0);
 
   BleSerial.begin(BLE_BAUD);

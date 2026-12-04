@@ -79,6 +79,11 @@
 #define PARAM_TRIM        0.00f
 #define PARAM_FAILSAFE_MS 300
 #define PARAM_STOP_DEAD   0.02f
+// ---------- 输出限幅（保护马达）----------
+// 电池 7.4V（2S 锂电），TT 马达额定 3~6V。
+// 满占空比 = 7.4V，超额定 23% → 碳刷发热、寿命骤降。
+// 0.78 ≈ 5.8V，正好在额定范围内，速度损失很小。
+#define PARAM_OUT_MAX     0.78f
 #define PARAM_ARM_MS      300
 
 // ============ 单字符指令 ============
@@ -107,3 +112,9 @@
 #define REC_SPIN_MS       600
 #define REC_BACK_PWR      0.80f
 #define REC_SPIN_PWR      0.80f
+
+// ---------- 串口对象（STM32duino core 3.x）----------
+// core 3.x 里 HardwareSerial 是抽象基类，实体类是 Uart。
+// Serial1 就是 USART1，默认引脚 PA9(TX)/PA10(RX) —— 与本板接线完全一致。
+// 所以直接用 Serial1，别名保留为 BleSerial，其余代码不用改。
+#define BleSerial Serial1

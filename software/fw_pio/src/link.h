@@ -33,8 +33,7 @@
 #define RX_LINE_MAX   48
 
 // 串口实例：在 firmware.ino 中定义
-extern HardwareSerial BleSerial;
-
+// BleSerial 见 config.h（core 3.x 下 = Serial1）
 struct Cmd {
   int8_t  throttle;   // -100..100
   int8_t  steer;      // -100..100
