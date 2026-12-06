@@ -44,7 +44,7 @@
 // ---------------- 电机 ----------------
 static void setCh(uint8_t pwm, uint8_t in1, uint8_t in2, float v) {
   if (fabsf(v) < 0.02f) {
-    digitalWrite(in1, LOW); digitalWrite(in2, LOW);
+    digitalWrite(in1, HIGH); digitalWrite(in2, HIGH);   // 抱死，不滑行
     analogWrite(pwm, 0);
     return;
   }
@@ -68,8 +68,9 @@ static void drive(float l, float r) {
 
 static void stopMotors() {
   analogWrite(M_L_PWM, 0); analogWrite(M_R_PWM, 0);
-  digitalWrite(M_L_IN1, LOW); digitalWrite(M_L_IN2, LOW);
-  digitalWrite(M_R_IN1, LOW); digitalWrite(M_R_IN2, LOW);
+  // 抱死（两个 IN 都拉高 = 短路制动），与正式固件 PARAM_IDLE_BRAKE=1 保持一致
+  digitalWrite(M_L_IN1, HIGH); digitalWrite(M_L_IN2, HIGH);
+  digitalWrite(M_R_IN1, HIGH); digitalWrite(M_R_IN2, HIGH);
 }
 
 static void blink(uint8_t n, uint16_t ms = 150) {

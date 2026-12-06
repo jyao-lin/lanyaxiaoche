@@ -1,0 +1,16 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 数据库（含测试数据，不入库；首次启动会自动建库）
+chat.db
+chat.db-wal
+chat.db-shm
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store

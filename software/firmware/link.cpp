@@ -28,6 +28,73 @@ static void echoChar(char c) {
   BleSerial.write((const uint8_t *)buf, n);
 }
 
+// ---------------- 单字符"按住"状态 ----------------
+// App 的行为是：**按下时发一个字符，松手时发一个 'S'**，
+// 而 'S' 里不带"松的是哪一个"。如果直接按字符覆盖指令，
+// 两指同时按"前进 + 左转"就会互相覆盖（后到的把先到的油门/转向抹掉）。
+//
+// 这里用"最近按下"的顺序推断：
+//   收到 F/B/L/R = 这个方向被按下（记时间戳，重复按只更新时间）
+//   收到 'S'     = **最近按下**的那个方向被松开
+// 剩下还按着的方向里，取最近的油门 + 最近的转向，合成差速指令。
+//
+// 于是：
+//   按住 F          → 直行
+//   按住 F 再点 L   → 左轮慢、右轮快 = 差速左弧线
+//   松开 L（F 还按着）→ 'S' 弹掉 L，F 还在 → 自动恢复直行   ← 关键
+//   全部松开        → 'S' 弹空 → 0/0 → 停车
+//   只按 L 不按 F   → 油门 0、转向满 → 原地转
+#define SB_MAX 4
+static char     sbDir[SB_MAX];
+static uint32_t sbSeq[SB_MAX];
+static uint8_t  sbN = 0;
+static uint32_t sbCounter = 0;
+
+static void sbPress(char c) {
+  for (uint8_t i = 0; i < sbN; i++) {
+    if (sbDir[i] == c) { sbSeq[i] = ++sbCounter; return; }
+  }
+  if (sbN < SB_MAX) {
+    sbDir[sbN] = c;
+    sbSeq[sbN] = ++sbCounter;
+    sbN++;
+  }
+}
+
+static void sbReleaseNewest() {
+  if (sbN == 0) return;
+  uint8_t k = 0;
+  for (uint8_t i = 1; i < sbN; i++) {
+    if ((int32_t)(sbSeq[i] - sbSeq[k]) > 0) k = i;
+  }
+  for (uint8_t i = k; i + 1 < sbN; i++) {
+    sbDir[i] = sbDir[i + 1];
+    sbSeq[i] = sbSeq[i + 1];
+  }
+  sbN--;
+}
+
+static void sbDerive(int8_t *thr, int8_t *st) {
+  *thr = 0; *st = 0;
+  uint32_t tT = 0, tS = 0;
+  for (uint8_t i = 0; i < sbN; i++) {
+    char c = sbDir[i];
+    if ((c == 'F' || c == 'B') && (int32_t)(sbSeq[i] - tT) >= 0) {
+      tT = sbSeq[i];
+      *thr = (c == 'F') ? LEGACY_SPEED : -LEGACY_SPEED;
+    }
+    if ((c == 'L' || c == 'R') && (int32_t)(sbSeq[i] - tS) >= 0) {
+      tS = sbSeq[i];
+      *st = (c == 'L') ? -LEGACY_STEER : LEGACY_STEER;
+    }
+  }
+  if (*thr == 0 && *st == 0) sbN = 0;      // 都松开了，清空
+#if LEGACY_TURN_MODE
+  // 方式 1：只按 L/R 也带一点前进油门，单指就能画弧
+  if (*thr == 0 && *st != 0) *thr = LEGACY_TURN_THR;
+#endif
+}
+
 // ---------------- 解析一行 ----------------
 static void parseLine(char *line) {
   // '?' = 诊断查询：让主程序回一帧 Q,thr,steer,flags,outL,outR
@@ -41,20 +108,18 @@ static void parseLine(char *line) {
   if (line[1] == '\0') {
     int8_t thr = 0, st = 0;
     bool ok = true;
+    // 单字符走"按住"模型：按下记状态、'S' 弹掉最近按下的那个，
+    // 再由 sbDerive 合成油门/转向。详见文件上方的说明。
     switch (line[0]) {
-      case 'F': case 'f': thr =  LEGACY_SPEED; break;
-      case 'B': case 'b': thr = -LEGACY_SPEED; break;
-#if LEGACY_TURN_MODE
-      case 'L': case 'l': thr =  LEGACY_TURN_THR; st = -LEGACY_STEER; break;
-      case 'R': case 'r': thr =  LEGACY_TURN_THR; st =  LEGACY_STEER; break;
-#else
-      case 'L': case 'l': st  = -LEGACY_STEER; break;
-      case 'R': case 'r': st  =  LEGACY_STEER; break;
-#endif
-      case 'S': case 's': thr = 0; st = 0; break;
+      case 'F': case 'f': sbPress('F'); break;
+      case 'B': case 'b': sbPress('B'); break;
+      case 'L': case 'l': sbPress('L'); break;
+      case 'R': case 'r': sbPress('R'); break;
+      case 'S': case 's': sbReleaseNewest(); break;
       default: ok = false; break;
     }
     if (ok) {
+      sbDerive(&thr, &st);
       latestCmd.throttle = thr;
       latestCmd.steer    = st;
       latestCmd.flags    = 0;
@@ -89,6 +154,7 @@ static void parseLine(char *line) {
     goodCount++;
     if (goodCount == 0xFFFF) { goodCount = 0; lostCount = 0; }
 
+    sbN = 0;   // 用 C 帧协议时清空单字符的按住状态，防止两套状态互相污染
     latestCmd.throttle = (int8_t)constrain(t, -100, 100);
     latestCmd.steer    = (int8_t)constrain(s, -100, 100);
     latestCmd.flags    = (uint8_t)(n >= 3 ? (f & 0xFF) : 0);

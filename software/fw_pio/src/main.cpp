@@ -220,6 +220,20 @@ static void controlStep(uint32_t now) {
   tL = clampf(tL, -PARAM_OUT_MAX, PARAM_OUT_MAX);
   tR = clampf(tR, -PARAM_OUT_MAX, PARAM_OUT_MAX);
 
+  // 8.5) 轮速下限：行驶中任一侧都不许被转向压到 0，更不许倒转。
+  //      方向跟着油门走，所以前进时是 +PARAM_MIN_WHEEL，倒车时是 -PARAM_MIN_WHEEL。
+  //      原地转（油门≈0）不受这条限制，左右照常一正一反。
+  //      转弯半径就靠 PARAM_MIN_WHEEL 这个数连续调。
+  if (fabsf(t) > PARAM_STOP_DEAD) {
+    if (t > 0.0f) {
+      if (tL < PARAM_MIN_WHEEL) tL = PARAM_MIN_WHEEL;
+      if (tR < PARAM_MIN_WHEEL) tR = PARAM_MIN_WHEEL;
+    } else {
+      if (tL > -PARAM_MIN_WHEEL) tL = -PARAM_MIN_WHEEL;
+      if (tR > -PARAM_MIN_WHEEL) tR = -PARAM_MIN_WHEEL;
+    }
+  }
+
   // 9) 斜坡限幅：突变变渐变（防打滑、防电流冲击复位）
   //    注意：断连时走的是 hardStop()，不经过这里，保证"松手即停"
   g_outL = approach(g_outL, tL, PARAM_RAMP);

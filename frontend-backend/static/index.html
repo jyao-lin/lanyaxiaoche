@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>蓝牙小车 · 聊天室</title>
+  <style>
+    body { font-family: -apple-system, "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; }
+    .wrap { max-width: 720px; margin: 0 auto; height: 100vh; display: flex; flex-direction: column; }
+    header { padding: 12px 16px; background: #1F3864; color: #fff; display: flex; gap: 8px; align-items: center; }
+    header input { flex: 1; padding: 8px; border-radius: 6px; border: none; }
+    header button { padding: 8px 14px; border-radius: 6px; border: none; background: #4C8BF5; color: #fff; }
+    #state { font-size: 12px; opacity: .85; }
+    #list { flex: 1; overflow-y: auto; padding: 12px 16px; }
+    .msg { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+    .msg .meta { font-size: 12px; color: #888; display: flex; gap: 8px; }
+    .msg .body { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+    .msg.recalled .body { color: #aaa; font-style: italic; }
+    .msg .recall { margin-left: auto; cursor: pointer; color: #C00; font-size: 12px; }
+    .sys { text-align: center; color: #999; font-size: 12px; margin: 6px 0; }
+    footer { display: flex; gap: 8px; padding: 12px 16px; background: #fff; border-top: 1px solid #e5e5e5; }
+    footer input { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 8px; }
+    footer button { padding: 10px 18px; border: none; border-radius: 8px; background: #1F3864; color: #fff; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <input id="nick" placeholder="昵称（1-12 字，不含空格）" maxlength="12" />
+    <button id="join">进入</button>
+    <span id="state">未连接</span>
+  </header>
+  <div id="list"></div>
+  <footer>
+    <input id="text" placeholder="说点什么…" maxlength="500" />
+    <button id="send">发送</button>
+  </footer>
+</div>
+
+<script>
+  const ROOM = "general";
+  const list = document.getElementById("list");
+  const stateEl = document.getElementById("state");
+  let ws = null;
+  let me = "";
+
+  function addSystem(text) {
+    const d = document.createElement("div");
+    d.className = "sys";
+    d.textContent = text;
+    list.appendChild(d);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function addMessage(m) {
+    const d = document.createElement("div");
+    d.className = "msg" + (m.recalled ? " recalled" : "");
+    d.dataset.id = m.id;
+    const t = new Date(m.created_at).toLocaleTimeString();
+    d.innerHTML = `<div class="meta"><b>${m.sender}</b><span>${t}</span></div>
+                   <div class="body"></div>`;
+    d.querySelector(".body").textContent = m.content;
+    // 只有本人 + 未撤回，才显示"撤回"
+    if (!m.recalled && m.sender === me) {
+      const a = document.createElement("span");
+      a.className = "recall";
+      a.textContent = "撤回";
+      a.onclick = () => ws && ws.send(JSON.stringify({ type: "recall", id: m.id }));
+      d.querySelector(".meta").appendChild(a);
+    }
+    list.appendChild(d);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  document.getElementById("join").onclick = () => {
+    const nick = document.getElementById("nick").value.trim();
+    if (!nick) { alert("先填昵称"); return; }
+    me = nick;
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws/${ROOM}?nickname=${encodeURIComponent(nick)}`);
+
+    ws.onopen = () => { stateEl.textContent = "已连接"; };
+    ws.onclose = (e) => { stateEl.textContent = "已断开 " + (e.reason || ""); };
+    ws.onmessage = (ev) => {
+      const data = JSON.parse(ev.data);
+      if (data.type === "history") {
+        list.innerHTML = "";
+        data.messages.forEach(addMessage);
+        addSystem(`已载入最近 ${data.messages.length} 条历史`);
+      } else if (data.type === "message") {
+        addMessage(data.message);
+      } else if (data.type === "recalled") {
+        const el = list.querySelector(`.msg[data-id="${data.id}"]`);
+        if (el) { el.classList.add("recalled"); el.querySelector(".body").textContent = "（该消息已撤回）"; }
+      } else if (data.type === "system") {
+        addSystem(data.text);
+      } else if (data.type === "error") {
+        addSystem("⚠ " + data.message);
+      }
+    };
+  };
+
+  function send() {
+    const input = document.getElementById("text");
+    const v = input.value.trim();
+    if (!v) return;
+    if (!ws || ws.readyState !== 1) { alert("还没连接"); return; }
+    ws.send(JSON.stringify({ type: "send", content: v }));
+    input.value = "";
+  }
+
+  document.getElementById("send").onclick = send;
+  document.getElementById("text").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") send();
+  });
+</script>
+</body>
+</html>

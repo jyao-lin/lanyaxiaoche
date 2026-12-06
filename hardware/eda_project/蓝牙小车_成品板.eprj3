@@ -1,0 +1,87 @@
+{
+    "name":  "蓝牙小车_成品板",
+    "owner_uuid":  "c5e0c629bb784c5c8a245c341e4cff3c",
+    "creator_uuid":  "c5e0c629bb784c5c8a245c341e4cff3c",
+    "created_at":  "2026-11-24 17:40:20",
+    "updated_at":  "2026-11-24 18:42:36",
+    "modifier_uuid":  "c5e0c629bb784c5c8a245c341e4cff3c",
+    "content":  "",
+    "archive":  false,
+    "cbb_project":  0,
+    "thumb":  "",
+    "ticket":  1,
+    "g_ticket":  1,
+    "boards":  [
+
+               ],
+    "block_symbol_attrs_groups":  {
+
+                                  },
+    "default_sheet":  "",
+    "branch_uuid":  "",
+    "pcb_count":  0,
+    "format":  "folder",
+    "config":  "{\"type\":\"DOCHEAD\",\"ticket\":3}||{\"docType\":\"BOARD\",\"client\":\"5f0f9af5b184e7b0\",\"uuid\":\"4c5e435e9f3c5342\",\"updateTime\":1795327572884,\"version\":\"1795327572884\",\"editVersion\":\"4.1.93\",\"user\":{\"uuid\":\"4c5e435e9f3c5342\"}}|\n{\"type\":\"META\",\"ticket\":3,\"id\":\"META\"}||{\"title\":\"Board1\",\"zIndex\":1}|\n{\"type\":\"DOCHEAD\",\"ticket\":194}||{\"docType\":\"CONFIG\",\"client\":\"5f0f9af5b184e7b0\",\"uuid\":\"CONFIG\",\"updateTime\":1795327574314,\"version\":\"1795327574314\",\"editVersion\":\"4.1.93\",\"user\":{\"uuid\":\"c5e0c629bb784c5c8a245c341e4cff3c\",\"nickname\":\"eda_akevnrkm\",\"username\":\"eda_akevnrkm\",\"avatar\":\"\"}}|\n{\"type\":\"UNIVERSAL\",\"ticket\":1,\"id\":\"UNIVERSAL\"}||{\"allowLibRename\":true,\"defaultNetName\":true,\"wireMultipleNet\":true,\"netFlagCrossLayerConnection\":true,\"netLabelCrossPageConnection\":true,\"busGenerateNetClass\":true,\"relevanceDisplayRow\":\"SINGLE\",\"relevanceBelongSchPage\":\"NAME\",\"relevanceLocation\":\"ZONE\",\"multipartCrossLayer\":true,\"nonElectronicAddIntoBom\":false,\"nonElectronicUpdatePcb\":false}|\n{\"type\":\"META\",\"ticket\":60,\"id\":\"META\",\"firstTicket\":2}||{\"defaultSheet\":\"ea0c90f0e779b139\"}",
+    "profile":  {
+                    "boards":  {
+                                   "4c5e435e9f3c5342":  {
+                                                            "uuid":  "4c5e435e9f3c5342",
+                                                            "title":  "Board1",
+                                                            "zIndex":  1
+                                                        }
+                               },
+                    "schematics":  {
+                                       "d667b5b792a725ad":  {
+                                                                "uuid":  "d667b5b792a725ad",
+                                                                "name":  "Schematic1",
+                                                                "board":  "4c5e435e9f3c5342",
+                                                                "source":  "",
+                                                                "version":  "1795508768310",
+                                                                "updateTime":  1795508768310
+                                                            }
+                                   },
+                    "sheets":  {
+                                   "2c8ecefd6f5da6cb":  {
+                                                            "uuid":  "2c8ecefd6f5da6cb",
+                                                            "title":  "P1",
+                                                            "schematic_uuid":  "d667b5b792a725ad",
+                                                            "zIndex":  1,
+                                                            "source":  "",
+                                                            "version":  "1795508769608",
+                                                            "updateTime":  1795508769608
+                                                        }
+                               },
+                    "pcbs":  {
+                                 "87db8c75263c3732":  {
+                                                          "uuid":  "87db8c75263c3732",
+                                                          "title":  "PCB1",
+                                                          "board":  "4c5e435e9f3c5342",
+                                                          "zIndex":  null,
+                                                          "parent_uuid":  "",
+                                                          "source":  "",
+                                                          "version":  "1795516956248",
+                                                          "updateTime":  1795516956248
+                                                      }
+                             },
+                    "panels":  {
+                                   "3c838e1c3dab145b":  {
+                                                            "uuid":  "3c838e1c3dab145b",
+                                                            "title":  "Panel1",
+                                                            "zIndex":  null
+                                                        }
+                               },
+                    "blockSymbols":  {
+                                         "2ad45561e78ead7c":  {
+                                                                  "uuid":  "2ad45561e78ead7c",
+                                                                  "title":  "Schematic1",
+                                                                  "docType":  17,
+                                                                  "source":  "",
+                                                                  "version":  "1795434820356",
+                                                                  "updateTime":  1795434820356
+                                                              }
+                                     },
+                    "owner":  {
+                                  "uuid":  ""
+                              }
+                }
+}
